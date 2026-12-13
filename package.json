@@ -7,6 +7,11 @@
     "node": ">=22"
   },
   "scripts": {
+    "local": "node scripts/local/cli.mjs up",
+    "local:infra": "node scripts/local/cli.mjs infra",
+    "local:down": "node scripts/local/cli.mjs down",
+    "local:logs": "node scripts/local/cli.mjs logs",
+    "env:init": "node scripts/local/cli.mjs env-init",
     "dev": "pnpm --parallel --filter @vgb/web --filter @vgb/worker dev",
     "build": "pnpm -r build",
     "lint": "eslint .",
@@ -15,8 +20,15 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @vgb/web test:e2e",
+    "test:e2e:dev": "node scripts/local/cli.mjs e2e-dev",
+    "test:e2e:local": "node scripts/local/cli.mjs e2e-local",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "verify:images": "node scripts/local/cli.mjs images",
+    "verify:full": "pnpm verify && pnpm test:e2e:local && pnpm verify:images",
     "db:generate": "pnpm --filter @vgb/db generate",
-    "db:migrate": "pnpm --filter @vgb/db migrate"
+    "db:migrate": "pnpm --filter @vgb/db migrate",
+    "db:seed": "node scripts/local/cli.mjs seed",
+    "db:reset": "node scripts/local/cli.mjs reset"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

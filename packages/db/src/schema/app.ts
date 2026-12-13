@@ -1,4 +1,5 @@
 import type {
+  BingoSubmissionStatus,
   GuestSessionRole,
   MediaKind,
   MediaStatus,
@@ -142,25 +143,6 @@ export const weddingInvites = pgTable(
   ],
 );
 
-export const weddingDjLinks = pgTable(
-  'wedding_dj_links',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    weddingId: uuid('wedding_id')
-      .notNull()
-      .references(() => weddings.id, { onDelete: 'cascade' }),
-    tokenHash: text('token_hash').notNull(),
-    label: text('label'),
-    createdByUserId: text('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
-    revokedAt: timestamp('revoked_at', { withTimezone: true }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex('wedding_dj_links_token_idx').on(t.tokenHash),
-    index('wedding_dj_links_wedding_idx').on(t.weddingId),
-  ],
-);
-
 export const guestSessions = pgTable(
   'guest_sessions',
   {
@@ -170,13 +152,19 @@ export const guestSessions = pgTable(
       .references(() => weddings.id, { onDelete: 'cascade' }),
     displayName: text('display_name'),
     role: text('role').$type<GuestSessionRole>().notNull().default('guest'),
-    djLinkId: uuid('dj_link_id').references(() => weddingDjLinks.id, { onDelete: 'set null' }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('guest_sessions_wedding_idx').on(t.weddingId)],
+  (t) => [
+    index('guest_sessions_wedding_idx').on(t.weddingId),
+    // One materialized session per account and wedding (DJ access derived from membership).
+    uniqueIndex('guest_sessions_wedding_user_idx')
+      .on(t.weddingId, t.userId)
+      .where(sql`${t.userId} is not null`),
+  ],
 );
 
 export const musicSuggestions = pgTable(
@@ -254,6 +242,89 @@ export const media = pgTable(
       .on(t.videoUid)
       .where(sql`${t.videoUid} is not null`),
   ],
+);
+
+export const bingoTasks = pgTable(
+  'bingo_tasks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    weddingId: uuid('wedding_id')
+      .notNull()
+      .references(() => weddings.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    position: integer('position').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('bingo_tasks_wedding_idx').on(t.weddingId, t.archivedAt, t.position),
+    uniqueIndex('bingo_tasks_wedding_id_idx').on(t.weddingId, t.id),
+  ],
+);
+
+export const bingoValidators = pgTable(
+  'bingo_validators',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    weddingId: uuid('wedding_id')
+      .notNull()
+      .references(() => weddings.id, { onDelete: 'cascade' }),
+    fullName: text('full_name').notNull(),
+    nickname: text('nickname'),
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('bingo_validators_wedding_idx').on(t.weddingId, t.position)],
+);
+
+export const bingoSubmissions = pgTable(
+  'bingo_submissions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    weddingId: uuid('wedding_id')
+      .notNull()
+      .references(() => weddings.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => bingoTasks.id, { onDelete: 'restrict' }),
+    guestSessionId: uuid('guest_session_id')
+      .notNull()
+      .references(() => guestSessions.id, { onDelete: 'cascade' }),
+    mediaId: uuid('media_id')
+      .notNull()
+      .references(() => media.id, { onDelete: 'cascade' }),
+    status: text('status').$type<BingoSubmissionStatus>().notNull().default('pending'),
+    rejectionReason: text('rejection_reason'),
+    submittedAt: timestamp('submitted_at', { withTimezone: true, precision: 3 }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verifiedByUserId: text('verified_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('bingo_submissions_media_idx').on(t.mediaId),
+    index('bingo_submissions_queue_idx').on(t.weddingId, t.status, t.createdAt.desc()),
+    index('bingo_submissions_guest_idx').on(t.weddingId, t.guestSessionId),
+  ],
+);
+
+export const bingoProgress = pgTable(
+  'bingo_progress',
+  {
+    weddingId: uuid('wedding_id')
+      .notNull()
+      .references(() => weddings.id, { onDelete: 'cascade' }),
+    guestSessionId: uuid('guest_session_id')
+      .notNull()
+      .references(() => guestSessions.id, { onDelete: 'cascade' }),
+    photosCompletedAt: timestamp('photos_completed_at', { withTimezone: true, precision: 3 }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.guestSessionId] })],
 );
 
 /** Feature switch per wedding for future modules (song requests, voting, ...). */

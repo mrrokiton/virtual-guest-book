@@ -2,12 +2,26 @@
 
 import { CheckCircle2, Film, Loader2, RotateCcw, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Button } from '@/components/ui/button';
-import { useUploadQueue, type UploadLimits, type UploadTask } from './use-upload-queue';
+import { UPLOAD_NOTICE_DISMISS_MS, isSameSuccessBatch, uploadNoticePhase } from './upload-notice';
+import {
+  useUploadQueue,
+  type UploadContext,
+  type UploadLimits,
+  type UploadTask,
+} from './use-upload-queue';
 
 type GuestUploadValue = {
-  add: (list: FileList | File[]) => void;
+  add: (list: FileList | File[], context?: UploadContext) => void;
   mine: Set<string>;
   removeMine: (id: string) => void;
 };
@@ -66,7 +80,7 @@ function UploadRow({ task, onRetry }: { task: UploadTask; onRetry: () => void })
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">{task.name}</p>
         {task.status === 'error' ? (
-          <p className="text-xs text-destructive">{task.error}</p>
+          <p className="text-xs text-danger-foreground">{task.error}</p>
         ) : (
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
             <div
@@ -77,7 +91,7 @@ function UploadRow({ task, onRetry }: { task: UploadTask; onRetry: () => void })
         )}
       </div>
       {task.status === 'done' && (
-        <CheckCircle2 className="size-5 text-success" aria-label="Wysłano" />
+        <CheckCircle2 className="size-5 text-success-foreground" aria-label="Wysłano" />
       )}
       {task.status === 'working' && (
         <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Wysyłanie" />
@@ -104,13 +118,28 @@ export function GuestUploadProvider({
   const queue = useUploadQueue(slug, limits, my.add);
   const [showQueue, setShowQueue] = useState(true);
   const pathname = usePathname();
-  const onMusic = pathname.endsWith('/music');
+  const onSection = pathname.endsWith('/music') || pathname.endsWith('/bingo');
   const barVisible = queue.tasks.length > 0 && showQueue;
   const done = queue.tasks.filter((t) => t.status === 'done').length;
+  const tasks = queue.tasks;
+  const clearFinished = queue.clearFinished;
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
+  useEffect(() => {
+    if (uploadNoticePhase(tasks) !== 'success') return;
+    const keys = tasks.map((task) => task.key);
+    const timer = window.setTimeout(() => {
+      if (!isSameSuccessBatch(tasksRef.current, keys)) return;
+      clearFinished();
+      setShowQueue(false);
+    }, UPLOAD_NOTICE_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [tasks, clearFinished]);
 
   const add = useCallback(
-    (list: FileList | File[]) => {
-      queue.add(list);
+    (list: FileList | File[], context?: UploadContext) => {
+      queue.add(list, context);
       setShowQueue(true);
     },
     [queue],
@@ -118,11 +147,11 @@ export function GuestUploadProvider({
 
   return (
     <GuestUploadContext.Provider value={{ add, mine: my.mine, removeMine: my.remove }}>
-      <div className={barVisible && onMusic ? 'pb-64' : undefined}>{children}</div>
+      <div className={barVisible && onSection ? 'pb-64' : undefined}>{children}</div>
       {barVisible && (
         <section
           className={
-            onMusic
+            onSection
               ? 'fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md px-3'
               : 'fixed inset-x-0 bottom-24 z-30 mx-auto max-w-md px-3'
           }

@@ -41,7 +41,7 @@ export async function POST(
       action: 'music.status',
       targetType: 'music_suggestion',
       targetId: id,
-      metadata: { status: parsed.data.status },
+      metadata: { status: parsed.data.status, userId: guest.session.userId },
     });
     await publishMusicChanged(db(), guest.wedding.id);
     return Response.json(toMusicEntry(row, guest.session.id));

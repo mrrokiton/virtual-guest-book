@@ -7,6 +7,8 @@ const rootEnv = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const config: NextConfig = {
+  // `next dev` would otherwise write apps/web/AGENTS.md and CLAUDE.md into the working tree.
+  agentRules: false,
   output: 'standalone',
   outputFileTracingRoot: repoRoot,
   poweredByHeader: false,

@@ -1,3 +1,4 @@
+import { ROLE_LABELS } from '@vgb/core';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/card';
 import { requireWeddingAccess } from '@/lib/session';
@@ -17,6 +18,7 @@ export default async function WeddingLayout({
   const tabs = [
     { href: base, label: 'Przegląd' },
     { href: `${base}/media`, label: 'Zdjęcia i filmy' },
+    { href: `${base}/bingo`, label: 'Bingo' },
     { href: `${base}/settings`, label: 'Ustawienia' },
     { href: `${base}/team`, label: 'Zespół' },
   ];
@@ -33,7 +35,7 @@ export default async function WeddingLayout({
           {wedding.blockedAt ? <Badge tone="danger">Zablokowane</Badge> : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          {formatDate(wedding.eventDate)} · {role === 'owner' ? 'właściciel' : 'współadministrator'}
+          {formatDate(wedding.eventDate)} · {ROLE_LABELS[role].toLowerCase()}
         </p>
         <nav className="mt-4 flex gap-1 overflow-x-auto border-b border-border text-sm">
           {tabs.map((t) => (

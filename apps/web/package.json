@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "create-superadmin": "tsx --env-file-if-exists=../../.env scripts/create-superadmin.ts"
+    "create-superadmin": "tsx --env-file-if-exists=../../.env scripts/create-superadmin.ts",
+    "seed-local": "tsx --env-file-if-exists=../../.env scripts/seed-local.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1141.0",

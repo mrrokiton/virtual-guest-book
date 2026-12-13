@@ -45,28 +45,30 @@ export function GuestHeader({
   headline,
   section,
   musicEnabled,
+  bingoEnabled,
   degraded,
 }: {
   slug: string;
   headline: string;
-  section: 'photos' | 'music';
+  section: 'photos' | 'music' | 'bingo';
   musicEnabled: boolean;
+  bingoEnabled: boolean;
   degraded: boolean;
 }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-4 py-3 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-border bg-background/90 py-3 pl-4 pr-16 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
         <h1 className="truncate font-serif text-xl">{headline}</h1>
         {degraded && (
           <span
             className="flex items-center gap-1 text-xs text-muted-foreground"
-            title="Odświeżanie co kilkanaście sekund"
+            title="Odświeżanie co pół minuty"
           >
             <WifiOff className="size-3.5" /> Tryb oszczędny
           </span>
         )}
       </div>
-      {musicEnabled ? (
+      {musicEnabled || bingoEnabled ? (
         <nav
           aria-label="Sekcje"
           className="mx-auto mt-2 flex max-w-5xl gap-1 rounded-lg bg-muted p-0.5"
@@ -74,9 +76,16 @@ export function GuestHeader({
           <SectionLink href={`/w/${slug}`} active={section === 'photos'}>
             Zdjęcia
           </SectionLink>
-          <SectionLink href={`/w/${slug}/music`} active={section === 'music'}>
-            Utwory
-          </SectionLink>
+          {musicEnabled ? (
+            <SectionLink href={`/w/${slug}/music`} active={section === 'music'}>
+              Utwory
+            </SectionLink>
+          ) : null}
+          {bingoEnabled ? (
+            <SectionLink href={`/w/${slug}/bingo`} active={section === 'bingo'}>
+              Bingo
+            </SectionLink>
+          ) : null}
         </nav>
       ) : null}
     </header>

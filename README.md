@@ -20,23 +20,24 @@ usuwane.
 
 ## Uruchomienie lokalne
 
-Wymagania: Node 22+, pnpm 12, Docker.
+Wymagania: Node 22+, pnpm 12, Docker Desktop.
 
 ```sh
 pnpm install
-cp .env.example .env        # uzupełnij sekrety (instrukcja w pliku)
-docker compose up -d        # Postgres, MinIO (S3), Mailpit (e-maile: http://localhost:8025)
-pnpm db:migrate
-pnpm dev                    # web: http://localhost:3000 + worker
+pnpm env:init               # .env z losowymi sekretami
+pnpm local                  # Postgres, MinIO, Mailpit, migracje, dane startowe, web + worker
 ```
 
-Konto superadmina: `pnpm --filter @vgb/web create-superadmin <email> <hasło>`.
+Aplikacja: http://localhost:3000, e-maile: http://localhost:8025. Konta testowe, polecenia i rozwiązywanie problemów: [`docs/local-dev.md`](docs/local-dev.md).
+
+Konto superadmina na własny e-mail: `pnpm --filter @vgb/web create-superadmin <email> <hasło>`.
 
 ## Kontrola jakości
 
 ```sh
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
-pnpm test:e2e               # wymaga docker compose i zbudowanej aplikacji
+pnpm verify                 # format, lint, typecheck, testy, build
+pnpm test:e2e:local         # Playwright na osobnej bazie vgb_test
+pnpm verify:full            # przed wdrożeniem: verify + e2e + build obrazów Docker
 ```
 
 Testy bazy działają na PGlite (Postgres w procesie), więc `pnpm test` nie potrzebuje Dockera.

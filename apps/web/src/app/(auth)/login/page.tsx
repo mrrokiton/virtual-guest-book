@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/input';
 import { authClient } from '@/lib/auth-client';
 import { authErrorMessage } from '@/lib/auth-errors';
+import { nextPathFromLocation, withNext } from '@/lib/next-path';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +16,9 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkSent, setLinkSent] = useState(false);
+  const [next, setNext] = useState('/dashboard');
+
+  useEffect(() => setNext(nextPathFromLocation()), []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -26,13 +30,13 @@ export default function LoginPage() {
       const { error } = await authClient.signIn.email({
         email,
         password: String(form.get('password')),
-        callbackURL: '/dashboard',
+        callbackURL: next,
       });
       setPending(false);
       if (error) setError(authErrorMessage(error));
-      else router.push('/dashboard');
+      else router.push(next);
     } else {
-      const { error } = await authClient.signIn.magicLink({ email, callbackURL: '/dashboard' });
+      const { error } = await authClient.signIn.magicLink({ email, callbackURL: next });
       setPending(false);
       if (error) setError(authErrorMessage(error));
       else setLinkSent(true);
@@ -90,7 +94,7 @@ export default function LoginPage() {
         <Link href="/forgot-password" className="text-muted-foreground underline">
           Nie pamiętam hasła
         </Link>
-        <Link href="/register" className="text-primary underline">
+        <Link href={withNext('/register', next)} className="text-primary underline">
           Załóż konto
         </Link>
       </div>
