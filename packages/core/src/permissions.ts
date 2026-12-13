@@ -1,5 +1,19 @@
-export const WEDDING_ROLES = ['owner', 'co_admin'] as const;
+export const WEDDING_ROLES = ['owner', 'co_admin', 'dj'] as const;
 export type WeddingRole = (typeof WEDDING_ROLES)[number];
+
+export const ROLE_LABELS: Record<WeddingRole, string> = {
+  owner: 'Właściciel',
+  co_admin: 'Współadministrator',
+  dj: 'DJ',
+};
+
+/** Roles that can be handed out through an invite (an owner never is). */
+export const INVITABLE_ROLES = ['co_admin', 'dj'] as const satisfies readonly WeddingRole[];
+export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+
+export function isInvitableRole(value: unknown): value is InvitableRole {
+  return (INVITABLE_ROLES as readonly unknown[]).includes(value);
+}
 
 export type AdminAction =
   | 'wedding.view'
@@ -12,7 +26,9 @@ export type AdminAction =
   | 'media.moderate'
   | 'bingo.manage'
   | 'bingo.verify'
-  | 'export.download';
+  | 'export.download'
+  | 'dj.manage'
+  | 'guest_zone.access';
 
 const ROLE_ACTIONS: Record<WeddingRole, ReadonlySet<AdminAction>> = {
   owner: new Set<AdminAction>([
@@ -27,6 +43,7 @@ const ROLE_ACTIONS: Record<WeddingRole, ReadonlySet<AdminAction>> = {
     'bingo.manage',
     'bingo.verify',
     'export.download',
+    'dj.manage',
   ]),
   co_admin: new Set<AdminAction>([
     'wedding.view',
@@ -35,11 +52,21 @@ const ROLE_ACTIONS: Record<WeddingRole, ReadonlySet<AdminAction>> = {
     'bingo.manage',
     'bingo.verify',
     'export.download',
+    'dj.manage',
   ]),
+  // A DJ works in the guest zone only: no dashboard, no moderation, no export.
+  dj: new Set<AdminAction>(['guest_zone.access']),
 };
 
 export function roleCan(role: WeddingRole, action: AdminAction): boolean {
   return ROLE_ACTIONS[role].has(action);
+}
+
+/** Whether `actor` may invite or remove a member holding `target`. Owners are never managed. */
+export function canManageRole(actor: WeddingRole, target: WeddingRole): boolean {
+  if (target === 'co_admin') return roleCan(actor, 'wedding.invite');
+  if (target === 'dj') return roleCan(actor, 'dj.manage');
+  return false;
 }
 
 /**

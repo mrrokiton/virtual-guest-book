@@ -1,4 +1,4 @@
-import { roleCan } from '@vgb/core';
+import { canManageRole, ROLE_LABELS, type InvitableRole } from '@vgb/core';
 import { listPendingInvites, weddingScope } from '@vgb/db';
 import { ActionForm, SubmitButton } from '@/components/action-form';
 import { Badge, Card, CardDescription, CardTitle } from '@/components/ui/card';
@@ -6,21 +6,52 @@ import { Field, Input } from '@/components/ui/input';
 import { requireWeddingAccess } from '@/lib/session';
 import { db } from '@/lib/server';
 import { formatDate } from '@/lib/utils';
-import { inviteCoAdminAction, removeMemberAction, revokeInviteAction } from '../../../actions';
+import { inviteMemberAction, removeMemberAction, revokeInviteAction } from '../../../actions';
+
+function InviteCard({
+  weddingId,
+  role,
+  title,
+  description,
+  idPrefix,
+}: {
+  weddingId: string;
+  role: InvitableRole;
+  title: string;
+  description: string;
+  idPrefix: string;
+}) {
+  return (
+    <Card>
+      <CardTitle>{title}</CardTitle>
+      <CardDescription>{description}</CardDescription>
+      <ActionForm action={inviteMemberAction} resetOnSuccess className="space-y-3">
+        <input type="hidden" name="weddingId" value={weddingId} />
+        <input type="hidden" name="role" value={role} />
+        <Field label="E-mail" htmlFor={`${idPrefix}-email`}>
+          <Input id={`${idPrefix}-email`} name="email" type="email" required />
+        </Field>
+        <SubmitButton>Wyślij zaproszenie</SubmitButton>
+      </ActionForm>
+    </Card>
+  );
+}
 
 export default async function WeddingTeamPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { wedding, role, user } = await requireWeddingAccess(id, 'wedding.view');
-  const canInvite = roleCan(role, 'wedding.invite');
-  const [members, invites] = await Promise.all([
+  const canInviteCoAdmin = canManageRole(role, 'co_admin');
+  const canInviteDj = canManageRole(role, 'dj');
+  const [members, allInvites] = await Promise.all([
     weddingScope(db(), wedding.id).members.list(),
-    canInvite ? listPendingInvites(db(), wedding.id) : Promise.resolve([]),
+    canInviteCoAdmin || canInviteDj ? listPendingInvites(db(), wedding.id) : Promise.resolve([]),
   ]);
+  const invites = allInvites.filter((i) => canManageRole(role, i.role));
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
-        <CardTitle>Osoby z dostępem do panelu</CardTitle>
+        <CardTitle>Osoby z dostępem do wesela</CardTitle>
         <ul className="mt-3 divide-y divide-border">
           {members.map((m) => (
             <li key={m.userId} className="flex items-center justify-between gap-3 py-3">
@@ -29,8 +60,8 @@ export default async function WeddingTeamPage({ params }: { params: Promise<{ id
                 <p className="truncate text-sm text-muted-foreground">{m.email}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Badge>{m.role === 'owner' ? 'Właściciel' : 'Współadministrator'}</Badge>
-                {canInvite && m.role === 'co_admin' && m.userId !== user.id ? (
+                <Badge>{ROLE_LABELS[m.role]}</Badge>
+                {canManageRole(role, m.role) && m.userId !== user.id ? (
                   <ActionForm action={removeMemberAction}>
                     <input type="hidden" name="weddingId" value={wedding.id} />
                     <input type="hidden" name="userId" value={m.userId} />
@@ -45,44 +76,50 @@ export default async function WeddingTeamPage({ params }: { params: Promise<{ id
         </ul>
       </Card>
 
-      {canInvite ? (
-        <Card>
-          <CardTitle>Zaproś współadministratora</CardTitle>
-          <CardDescription>
-            Np. świadka lub wedding plannera. Może moderować zdjęcia i zmieniać ustawienia, ale nie
-            usunie wesela.
-          </CardDescription>
-          <ActionForm action={inviteCoAdminAction} resetOnSuccess className="space-y-3">
-            <input type="hidden" name="weddingId" value={wedding.id} />
-            <Field label="E-mail" htmlFor="email">
-              <Input id="email" name="email" type="email" required />
-            </Field>
-            <SubmitButton>Wyślij zaproszenie</SubmitButton>
-          </ActionForm>
-          {invites.length ? (
-            <>
-              <h3 className="mt-6 mb-2 text-base font-semibold">Oczekujące zaproszenia</h3>
-              <ul className="space-y-2 text-sm">
-                {invites.map((i) => (
-                  <li key={i.id} className="flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      {i.email}{' '}
-                      <span className="text-muted-foreground">· do {formatDate(i.expiresAt)}</span>
-                    </span>
-                    <ActionForm action={revokeInviteAction}>
-                      <input type="hidden" name="weddingId" value={wedding.id} />
-                      <input type="hidden" name="inviteId" value={i.id} />
-                      <SubmitButton size="sm" variant="ghost">
-                        Anuluj
-                      </SubmitButton>
-                    </ActionForm>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </Card>
-      ) : null}
+      <div className="space-y-6">
+        {canInviteCoAdmin ? (
+          <InviteCard
+            weddingId={wedding.id}
+            role="co_admin"
+            idPrefix="co-admin"
+            title="Zaproś współadministratora"
+            description="Np. świadka lub wedding plannera. Może moderować zdjęcia i zmieniać ustawienia, ale nie usunie wesela."
+          />
+        ) : null}
+
+        {canInviteDj ? (
+          <InviteCard
+            weddingId={wedding.id}
+            role="dj"
+            idPrefix="dj"
+            title="Zaproś DJ-a"
+            description="DJ musi mieć konto (może je założyć po otrzymaniu zaproszenia). Po zalogowaniu widzi to wesele na swojej liście, bez PIN-u: może zmieniać status propozycji muzycznych oraz przeglądać galerię i dodawać zdjęcia jak gość. Nie ma dostępu do panelu pary."
+          />
+        ) : null}
+
+        {invites.length ? (
+          <Card>
+            <CardTitle>Oczekujące zaproszenia</CardTitle>
+            <ul className="mt-3 space-y-2 text-sm">
+              {invites.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {i.email} <Badge>{ROLE_LABELS[i.role]}</Badge>{' '}
+                    <span className="text-muted-foreground">· do {formatDate(i.expiresAt)}</span>
+                  </span>
+                  <ActionForm action={revokeInviteAction}>
+                    <input type="hidden" name="weddingId" value={wedding.id} />
+                    <input type="hidden" name="inviteId" value={i.id} />
+                    <SubmitButton size="sm" variant="ghost">
+                      Anuluj
+                    </SubmitButton>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+      </div>
     </div>
   );
 }

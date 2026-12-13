@@ -1,5 +1,11 @@
 import { and, count, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import type { PlanId, WeddingLifecycle, WeddingRole, WeddingStatus } from '@vgb/core';
+import type {
+  InvitableRole,
+  PlanId,
+  WeddingLifecycle,
+  WeddingRole,
+  WeddingStatus,
+} from '@vgb/core';
 import type { Database } from './client';
 import {
   media,
@@ -276,12 +282,10 @@ export async function createInvite(
     tokenHash: string;
     invitedByUserId: string;
     expiresAt: Date;
+    role: InvitableRole;
   },
 ): Promise<Invite> {
-  const [row] = await db
-    .insert(weddingInvites)
-    .values({ ...values, role: 'co_admin' })
-    .returning();
+  const [row] = await db.insert(weddingInvites).values(values).returning();
   return row!;
 }
 
@@ -323,15 +327,45 @@ export async function revokeInvite(
     .where(and(eq(weddingInvites.weddingId, weddingId), eq(weddingInvites.id, inviteId)));
 }
 
-export async function acceptInvite(db: Database, invite: Invite, userId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
+export type AcceptInviteResult = 'accepted' | 'unavailable' | 'role_conflict';
+
+/**
+ * Consumes the invite and adds the membership in one transaction. The `UPDATE` only matches a
+ * still-open invite, so two concurrent clicks cannot both succeed. A user who already holds a
+ * different role in this wedding is never changed (an owner must not be demoted); the invite is
+ * left unused in that case.
+ */
+export async function acceptInvite(
+  db: Database,
+  invite: Invite,
+  userId: string,
+): Promise<AcceptInviteResult> {
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ role: weddingMembers.role })
+      .from(weddingMembers)
+      .where(and(eq(weddingMembers.weddingId, invite.weddingId), eq(weddingMembers.userId, userId)))
+      .limit(1);
+    if (existing && existing.role !== invite.role) return 'role_conflict';
+
+    const [claimed] = await tx
       .update(weddingInvites)
       .set({ acceptedAt: new Date() })
-      .where(eq(weddingInvites.id, invite.id));
+      .where(
+        and(
+          eq(weddingInvites.id, invite.id),
+          isNull(weddingInvites.acceptedAt),
+          isNull(weddingInvites.revokedAt),
+          sql`${weddingInvites.expiresAt} > now()`,
+        ),
+      )
+      .returning({ id: weddingInvites.id });
+    if (!claimed) return 'unavailable';
+
     await tx
       .insert(weddingMembers)
       .values({ weddingId: invite.weddingId, userId, role: invite.role })
       .onConflictDoNothing();
+    return 'accepted';
   });
 }

@@ -5,6 +5,8 @@ Branch: `feature/music-suggestions` (od `main`, bez commitów).
 
 `tasks/todo.md` zostaje planem MVP. Ten plik jest planem tej funkcji.
 
+Uwaga (12.12.2026): dostęp DJ-a przez link (`wedding_dj_links`, `/w/[slug]/dj/[token]`) został zastąpiony rolą `dj` przypisaną do konta przez zaproszenie e-mail. Opisy linków DJ-a poniżej są historyczne. Aktualny opis jest w `PROJECT_MAP.md`.
+
 Legenda: `[ ]` do zrobienia, `[~]` w toku, `[x]` gotowe, `[-]` pominięte (z uzasadnieniem).
 
 ## Ustalenia

@@ -129,12 +129,19 @@ export const emails = {
       },
     ),
 
-  invite: (to: string, p: { weddingName: string; inviterName: string; url: string }) =>
+  invite: (
+    to: string,
+    p: { weddingName: string; inviterName: string; url: string; role: 'co_admin' | 'dj' },
+  ) =>
     message(
       to,
-      `Zaproszenie do współprowadzenia: ${p.weddingName}`,
+      p.role === 'dj'
+        ? `Zaproszenie dla DJ-a: ${p.weddingName}`
+        : `Zaproszenie do współprowadzenia: ${p.weddingName}`,
       [
-        `${p.inviterName} zaprasza Cię do pomocy w prowadzeniu galerii wesela „${p.weddingName}”. Zaproszenie jest ważne 7 dni.`,
+        p.role === 'dj'
+          ? `${p.inviterName} zaprasza Cię jako DJ-a na wesele „${p.weddingName}”. Po przyjęciu zaproszenia zobaczysz propozycje muzyczne i galerię po zalogowaniu na swoje konto, bez PIN-u. Jeśli nie masz jeszcze konta, możesz je założyć. Zaproszenie jest ważne 7 dni.`
+          : `${p.inviterName} zaprasza Cię do pomocy w prowadzeniu galerii wesela „${p.weddingName}”. Zaproszenie jest ważne 7 dni.`,
       ],
       { label: 'Przyjmij zaproszenie', url: p.url },
     ),

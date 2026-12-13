@@ -1,17 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/input';
 import { authClient } from '@/lib/auth-client';
 import { authErrorMessage } from '@/lib/auth-errors';
+import { nextPathFromLocation, withNext } from '@/lib/next-path';
 
 export default function RegisterPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [next, setNext] = useState('/dashboard');
+
+  useEffect(() => setNext(nextPathFromLocation()), []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -23,7 +27,7 @@ export default function RegisterPage() {
       name: String(form.get('name')),
       email,
       password: String(form.get('password')),
-      callbackURL: '/dashboard',
+      callbackURL: next,
     });
     setPending(false);
     if (error) setError(authErrorMessage(error));
@@ -79,7 +83,7 @@ export default function RegisterPage() {
       </form>
       <p className="mt-6 text-sm text-muted-foreground">
         Masz już konto?{' '}
-        <Link href="/login" className="text-primary underline">
+        <Link href={withNext('/login', next)} className="text-primary underline">
           Zaloguj się
         </Link>
       </p>

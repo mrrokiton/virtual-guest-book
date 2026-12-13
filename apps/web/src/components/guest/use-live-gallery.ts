@@ -67,7 +67,9 @@ export function useLiveGallery(
   const mode = useLiveUpdates(slug, liveWindow, () => void refreshNewest(), {
     'media.ready': (data) => {
       const { item } = JSON.parse(data) as { item: GalleryItem };
-      if (removed.current.has(item.id)) return;
+      // The hub only sends `media.ready` for an item that is ready right now, so this also covers a
+      // photo the couple restored after hiding it.
+      removed.current.delete(item.id);
       setItems((prev) => mergeItems(prev, [item]));
     },
     'media.removed': (data) => {

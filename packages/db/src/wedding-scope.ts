@@ -37,7 +37,6 @@ import {
   guestSessions,
   media,
   musicSuggestions,
-  weddingDjLinks,
   weddingMembers,
   weddingModules,
   user,
@@ -332,7 +331,6 @@ export function weddingScope(db: Database, weddingId: string) {
       async create(values: {
         displayName: string | null;
         role?: GuestSessionRole;
-        djLinkId?: string | null;
       }): Promise<GuestSession> {
         const [row] = await db
           .insert(guestSessions)
@@ -340,11 +338,63 @@ export function weddingScope(db: Database, weddingId: string) {
             weddingId,
             displayName: values.displayName,
             role: values.role ?? 'guest',
-            djLinkId: values.djLinkId ?? null,
             termsAcceptedAt: new Date(),
           })
           .returning();
         return row!;
+      },
+
+      /**
+       * The guest-zone session of a wedding member with the `dj` role. One row per account and
+       * wedding: it is created on first use and revived (and renamed) when it was revoked, e.g.
+       * by a PIN rotation. Terms were accepted when the account was registered.
+       */
+      async ensureForMember(userId: string, displayName: string | null): Promise<GuestSession> {
+        const now = new Date();
+        const [row] = await db
+          .insert(guestSessions)
+          .values({
+            weddingId,
+            userId,
+            displayName,
+            role: 'dj',
+            termsAcceptedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [guestSessions.weddingId, guestSessions.userId],
+            targetWhere: sql`${guestSessions.userId} is not null`,
+            set: { displayName, role: 'dj', revokedAt: null, lastSeenAt: now },
+          })
+          .returning();
+        return row!;
+      },
+
+      async getActiveForUser(userId: string): Promise<GuestSession | null> {
+        const [row] = await db
+          .select()
+          .from(guestSessions)
+          .where(
+            and(
+              eq(guestSessions.weddingId, weddingId),
+              eq(guestSessions.userId, userId),
+              isNull(guestSessions.revokedAt),
+            ),
+          )
+          .limit(1);
+        return row ?? null;
+      },
+
+      async revokeForUser(userId: string): Promise<void> {
+        await db
+          .update(guestSessions)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(
+              eq(guestSessions.weddingId, weddingId),
+              eq(guestSessions.userId, userId),
+              isNull(guestSessions.revokedAt),
+            ),
+          );
       },
 
       async getActive(id: string): Promise<GuestSession | null> {
@@ -389,67 +439,6 @@ export function weddingScope(db: Database, weddingId: string) {
           .update(guestSessions)
           .set({ revokedAt: new Date() })
           .where(and(eq(guestSessions.weddingId, weddingId), isNull(guestSessions.revokedAt)));
-      },
-
-      async revokeForLink(linkId: string): Promise<void> {
-        await db
-          .update(guestSessions)
-          .set({ revokedAt: new Date() })
-          .where(
-            and(
-              eq(guestSessions.weddingId, weddingId),
-              eq(guestSessions.djLinkId, linkId),
-              isNull(guestSessions.revokedAt),
-            ),
-          );
-      },
-    },
-
-    djLinks: {
-      async create(values: { tokenHash: string; label: string | null; createdByUserId: string }) {
-        const [row] = await db
-          .insert(weddingDjLinks)
-          .values({ weddingId, ...values })
-          .returning();
-        return row!;
-      },
-
-      list() {
-        return db
-          .select()
-          .from(weddingDjLinks)
-          .where(eq(weddingDjLinks.weddingId, weddingId))
-          .orderBy(desc(weddingDjLinks.createdAt));
-      },
-
-      async getActiveByTokenHash(tokenHash: string) {
-        const [row] = await db
-          .select()
-          .from(weddingDjLinks)
-          .where(
-            and(
-              eq(weddingDjLinks.weddingId, weddingId),
-              eq(weddingDjLinks.tokenHash, tokenHash),
-              isNull(weddingDjLinks.revokedAt),
-            ),
-          )
-          .limit(1);
-        return row ?? null;
-      },
-
-      async revoke(id: string) {
-        const [row] = await db
-          .update(weddingDjLinks)
-          .set({ revokedAt: new Date() })
-          .where(
-            and(
-              eq(weddingDjLinks.weddingId, weddingId),
-              eq(weddingDjLinks.id, id),
-              isNull(weddingDjLinks.revokedAt),
-            ),
-          )
-          .returning();
-        return row ?? null;
       },
     },
 

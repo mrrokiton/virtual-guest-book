@@ -1,5 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { constantTimeEqual, fullActivityWindow, guestCanView, isValidSlug } from '@vgb/core';
+import {
+  constantTimeEqual,
+  fullActivityWindow,
+  guestCanView,
+  isValidSlug,
+  roleCan,
+} from '@vgb/core';
 import {
   getMembershipRole,
   getWeddingBySlug,
@@ -50,7 +56,30 @@ export async function findWedding(slug: string): Promise<Wedding | null> {
   return getWeddingBySlug(db(), slug);
 }
 
+/**
+ * A DJ assigned to this wedding through their account needs no PIN and no cookie: the guest
+ * session is derived from the membership on every request, so removing the member (or the
+ * wedding) ends access immediately.
+ */
+async function getMemberDjSession(wedding: Wedding): Promise<GuestSession | null> {
+  const user = await getUser();
+  if (!user) return null;
+  const role = await getMembershipRole(db(), wedding.id, user.id);
+  if (!role || !roleCan(role, 'guest_zone.access')) return null;
+  const scope = weddingScope(db(), wedding.id);
+  const existing = await scope.guestSessions.getActiveForUser(user.id);
+  if (existing && existing.displayName === user.name) {
+    if (Date.now() - existing.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
+      await scope.guestSessions.touch(existing.id);
+    }
+    return existing;
+  }
+  return scope.guestSessions.ensureForMember(user.id, user.name);
+}
+
 export async function getGuestSession(wedding: Wedding): Promise<GuestSession | null> {
+  const djSession = await getMemberDjSession(wedding);
+  if (djSession) return djSession;
   const id = await readGuestSessionId(wedding.id);
   if (!id) return null;
   const scope = weddingScope(db(), wedding.id);
@@ -80,8 +109,13 @@ export async function resolveViewer(slug: string): Promise<Viewer | null> {
     if (guestSession) return { wedding, guestSession, isAdmin: false };
   }
   const user = await getUser();
-  if (user && (await getMembershipRole(db(), wedding.id, user.id))) {
-    return { wedding, guestSession: null, isAdmin: true };
+  if (user) {
+    const role = await getMembershipRole(db(), wedding.id, user.id);
+    // Only roles with dashboard access count as admins. A DJ is a guest-zone viewer (handled
+    // above, inside the guest window) and must never see hidden media or a closed gallery.
+    if (role && roleCan(role, 'wedding.view')) {
+      return { wedding, guestSession: null, isAdmin: true };
+    }
   }
   return null;
 }

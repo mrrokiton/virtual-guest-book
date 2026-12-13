@@ -6,29 +6,22 @@ import {
   roleCan,
 } from '@vgb/core';
 import { weddingScope } from '@vgb/db';
+import Link from 'next/link';
 import { ActionForm, SubmitButton } from '@/components/action-form';
 import { Alert, Card, CardDescription, CardTitle } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/input';
 import { toWarsawDateInput } from '@/lib/dates';
 import { requireWeddingAccess } from '@/lib/session';
 import { db } from '@/lib/server';
-import { formatDate } from '@/lib/utils';
-import {
-  createDjLinkAction,
-  revokeDjLinkAction,
-  rotatePinAction,
-  setMusicModuleAction,
-  updateWeddingAction,
-} from '../../../actions';
+import { rotatePinAction, setMusicModuleAction, updateWeddingAction } from '../../../actions';
 
 export default async function WeddingSettingsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { wedding, role } = await requireWeddingAccess(id, 'wedding.view');
   const editable = adminCanEdit(wedding) && roleCan(role, 'wedding.edit');
   const scope = weddingScope(db(), wedding.id);
-  const [modules, djLinks] = await Promise.all([scope.modules.list(), scope.djLinks.list()]);
+  const modules = await scope.modules.list();
   const music = modules.find((item) => item.moduleKey === MUSIC_MODULE_KEY);
-  const activeLinks = djLinks.filter((link) => !link.revokedAt);
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -104,7 +97,10 @@ export default async function WeddingSettingsPage({ params }: { params: Promise<
             <input type="hidden" name="weddingId" value={wedding.id} />
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="revokeSessions" className="mt-1" />
-              <span>Wyloguj też wszystkich gości (będą musieli podać nowy PIN)</span>
+              <span>
+                Wyloguj też wszystkich gości (będą musieli podać nowy PIN). DJ z przypisanym kontem
+                nie potrzebuje PIN-u i zachowuje dostęp.
+              </span>
             </label>
             <SubmitButton variant="outline">Wygeneruj nowy PIN</SubmitButton>
           </ActionForm>
@@ -115,8 +111,8 @@ export default async function WeddingSettingsPage({ params }: { params: Promise<
         <Card className="lg:col-span-2">
           <CardTitle>Propozycje muzyczne</CardTitle>
           <CardDescription>
-            Goście zgłaszają utwory i gatunki w galerii. DJ dostaje osobny link i nie widzi panelu
-            pary. Lista propozycji jest tylko w strefie gościa.
+            Goście zgłaszają utwory i gatunki w galerii. DJ z przypisanym kontem zmienia ich status
+            w strefie gościa i nie widzi panelu pary.
           </CardDescription>
           <ActionForm action={setMusicModuleAction} className="space-y-3">
             <input type="hidden" name="weddingId" value={wedding.id} />
@@ -143,36 +139,13 @@ export default async function WeddingSettingsPage({ params }: { params: Promise<
             </label>
             <SubmitButton>Zapisz propozycje</SubmitButton>
           </ActionForm>
-
-          <h3 className="mt-6 mb-2 text-base font-semibold">Linki dla DJ-a</h3>
-          <ActionForm action={createDjLinkAction} resetOnSuccess className="space-y-3">
-            <input type="hidden" name="weddingId" value={wedding.id} />
-            <Field label="Nazwa (tylko dla Was)" htmlFor="dj-label">
-              <Input id="dj-label" name="label" maxLength={80} placeholder="np. DJ Marek" />
-            </Field>
-            <SubmitButton variant="outline">Utwórz link</SubmitButton>
-          </ActionForm>
-          {activeLinks.length ? (
-            <ul className="mt-4 space-y-2 text-sm">
-              {activeLinks.map((link) => (
-                <li key={link.id} className="flex items-center justify-between gap-2">
-                  <span>
-                    {link.label || 'DJ'}{' '}
-                    <span className="text-muted-foreground">· {formatDate(link.createdAt)}</span>
-                  </span>
-                  <ActionForm action={revokeDjLinkAction}>
-                    <input type="hidden" name="weddingId" value={wedding.id} />
-                    <input type="hidden" name="linkId" value={link.id} />
-                    <SubmitButton size="sm" variant="ghost">
-                      Odwołaj
-                    </SubmitButton>
-                  </ActionForm>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-sm text-muted-foreground">Brak aktywnych linków.</p>
-          )}
+          <p className="mt-4 text-sm text-muted-foreground">
+            DJ-a zaprosisz w zakładce{' '}
+            <Link href={`/dashboard/weddings/${wedding.id}/team`} className="underline">
+              Zespół
+            </Link>
+            .
+          </p>
         </Card>
       ) : null}
     </div>

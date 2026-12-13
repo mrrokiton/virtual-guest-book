@@ -50,6 +50,20 @@
       "when": 1793217582088,
       "tag": "0006_dazzling_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797098810503,
+      "tag": "0007_dj_account_add",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797098818939,
+      "tag": "0008_dj_account_drop_links",
+      "breakpoints": true
     }
   ]
 }

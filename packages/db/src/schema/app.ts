@@ -143,25 +143,6 @@ export const weddingInvites = pgTable(
   ],
 );
 
-export const weddingDjLinks = pgTable(
-  'wedding_dj_links',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    weddingId: uuid('wedding_id')
-      .notNull()
-      .references(() => weddings.id, { onDelete: 'cascade' }),
-    tokenHash: text('token_hash').notNull(),
-    label: text('label'),
-    createdByUserId: text('created_by_user_id').references(() => user.id, { onDelete: 'set null' }),
-    revokedAt: timestamp('revoked_at', { withTimezone: true }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex('wedding_dj_links_token_idx').on(t.tokenHash),
-    index('wedding_dj_links_wedding_idx').on(t.weddingId),
-  ],
-);
-
 export const guestSessions = pgTable(
   'guest_sessions',
   {
@@ -171,13 +152,19 @@ export const guestSessions = pgTable(
       .references(() => weddings.id, { onDelete: 'cascade' }),
     displayName: text('display_name'),
     role: text('role').$type<GuestSessionRole>().notNull().default('guest'),
-    djLinkId: uuid('dj_link_id').references(() => weddingDjLinks.id, { onDelete: 'set null' }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('guest_sessions_wedding_idx').on(t.weddingId)],
+  (t) => [
+    index('guest_sessions_wedding_idx').on(t.weddingId),
+    // One materialized session per account and wedding (DJ access derived from membership).
+    uniqueIndex('guest_sessions_wedding_user_idx')
+      .on(t.weddingId, t.userId)
+      .where(sql`${t.userId} is not null`),
+  ],
 );
 
 export const musicSuggestions = pgTable(

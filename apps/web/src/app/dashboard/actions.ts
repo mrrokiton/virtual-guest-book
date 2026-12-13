@@ -5,6 +5,7 @@ import {
   activate,
   adminCanEdit,
   addDays,
+  canManageRole,
   computeSchedule,
   DEFAULT_UPLOAD_DAYS,
   DELETION_REMINDER_DAYS,
@@ -14,6 +15,7 @@ import {
   generatePin,
   generateSlug,
   generateToken,
+  isInvitableRole,
   MAX_UPLOAD_DAYS,
   MIN_UPLOAD_DAYS,
   MUSIC_MODULE_KEY,
@@ -23,6 +25,7 @@ import {
   QUEUES,
   requestDeletion,
   restore,
+  ROLE_LABELS,
   type AdminAction,
 } from '@vgb/core';
 import {
@@ -34,6 +37,7 @@ import {
   findInviteByTokenHash,
   getMembershipRole,
   getWeddingById,
+  listPendingInvites,
   publishMediaEvent,
   publishMusicChanged,
   revokeInvite,
@@ -273,8 +277,13 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function inviteCoAdminAction(_: ActionState, form: FormData): Promise<ActionState> {
-  return withAccess(form.get('weddingId'), 'wedding.invite', async ({ wedding, user }) => {
+/** The permission an actor needs to invite or remove someone with `role`. */
+const MANAGE_ACTION = { co_admin: 'wedding.invite', dj: 'dj.manage' } as const;
+
+export async function inviteMemberAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const role = form.get('role');
+  if (!isInvitableRole(role)) return { error: 'Nieprawidłowa rola.' };
+  return withAccess(form.get('weddingId'), MANAGE_ACTION[role], async ({ wedding, user }) => {
     const email = z.email().safeParse(
       String(form.get('email') ?? '')
         .trim()
@@ -288,11 +297,13 @@ export async function inviteCoAdminAction(_: ActionState, form: FormData): Promi
       tokenHash: hashToken(token),
       invitedByUserId: user.id,
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      role,
     });
     await mailer().send(
       emails.invite(email.data, {
         weddingName: wedding.name,
         inviterName: user.name,
+        role,
         url: `${env().APP_URL}/invite/${token}`,
       }),
     );
@@ -300,37 +311,42 @@ export async function inviteCoAdminAction(_: ActionState, form: FormData): Promi
       actorType: 'user',
       actorId: user.id,
       action: 'member.invited',
-      metadata: { email: email.data },
+      metadata: { email: email.data, role },
     });
     return { ok: `Wysłano zaproszenie do ${email.data}.` };
   });
 }
 
 export async function revokeInviteAction(_: ActionState, form: FormData): Promise<ActionState> {
-  return withAccess(form.get('weddingId'), 'wedding.invite', async ({ wedding }) => {
+  return withAccess(form.get('weddingId'), 'wedding.view', async ({ wedding, role }) => {
     const id = z.uuid().safeParse(form.get('inviteId'));
     if (!id.success) return { error: 'Nieprawidłowe zaproszenie.' };
+    const invite = (await listPendingInvites(db(), wedding.id)).find((i) => i.id === id.data);
+    if (!invite || !canManageRole(role, invite.role)) return NOT_ALLOWED;
     await revokeInvite(db(), wedding.id, id.data);
     return { ok: 'Zaproszenie anulowane.' };
   });
 }
 
 export async function removeMemberAction(_: ActionState, form: FormData): Promise<ActionState> {
-  return withAccess(form.get('weddingId'), 'wedding.invite', async ({ wedding, user }) => {
+  return withAccess(form.get('weddingId'), 'wedding.view', async ({ wedding, user, role }) => {
     const userId = String(form.get('userId') ?? '');
-    if ((await getMembershipRole(db(), wedding.id, userId)) !== 'co_admin') {
-      return { error: 'Można usuwać tylko współadministratorów.' };
+    const targetRole = await getMembershipRole(db(), wedding.id, userId);
+    if (!targetRole || userId === user.id || !canManageRole(role, targetRole)) {
+      return { error: 'Nie możesz usunąć tej osoby.' };
     }
     const scope = weddingScope(db(), wedding.id);
     await scope.members.remove(userId);
+    await scope.guestSessions.revokeForUser(userId);
     await scope.audit({
       actorType: 'user',
       actorId: user.id,
       action: 'member.removed',
       targetType: 'user',
       targetId: userId,
+      metadata: { role: targetRole },
     });
-    return { ok: 'Usunięto współadministratora.' };
+    return { ok: `Usunięto: ${ROLE_LABELS[targetRole].toLowerCase()}.` };
   });
 }
 
@@ -345,13 +361,21 @@ export async function acceptInviteAction(_: ActionState, form: FormData): Promis
   }
   const wedding = await getWeddingById(db(), invite.weddingId);
   if (!wedding || wedding.status === 'deleted') return { error: 'To wesele już nie istnieje.' };
-  await acceptInvite(db(), invite, user.id);
+  const result = await acceptInvite(db(), invite, user.id);
+  if (result === 'role_conflict') {
+    return { error: 'Masz już w tym weselu inną rolę. Zaproszenie nie zostało wykorzystane.' };
+  }
+  if (result === 'unavailable') {
+    return { error: 'Zaproszenie wygasło lub zostało już wykorzystane.' };
+  }
   await weddingScope(db(), wedding.id).audit({
     actorType: 'user',
     actorId: user.id,
     action: 'member.joined',
+    metadata: { role: invite.role },
   });
-  redirect(`/dashboard/weddings/${wedding.id}`);
+  // A DJ has no dashboard for this wedding: the list shows it with a link to the guest zone.
+  redirect(invite.role === 'dj' ? '/dashboard' : `/dashboard/weddings/${wedding.id}`);
 }
 
 export async function requestDeletionAction(_: ActionState, form: FormData): Promise<ActionState> {
@@ -455,55 +479,5 @@ export async function setMusicModuleAction(_: ActionState, form: FormData): Prom
     return {
       ok: enabled ? 'Propozycje muzyczne są włączone.' : 'Propozycje muzyczne są wyłączone.',
     };
-  });
-}
-
-export async function createDjLinkAction(_: ActionState, form: FormData): Promise<ActionState> {
-  return withAccess(form.get('weddingId'), 'wedding.edit', async ({ wedding, user }) => {
-    if (!adminCanEdit(toLifecycle(wedding))) {
-      return { error: 'W tym stanie wesela nie można dodać linku DJ-a.' };
-    }
-    const label =
-      String(form.get('label') ?? '')
-        .trim()
-        .slice(0, 80) || null;
-    const token = generateToken();
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const scope = weddingScope(db(), wedding.id);
-    const link = await scope.djLinks.create({
-      tokenHash,
-      label,
-      createdByUserId: user.id,
-    });
-    await scope.audit({
-      actorType: 'user',
-      actorId: user.id,
-      action: 'dj_link.created',
-      targetType: 'wedding_dj_link',
-      targetId: link.id,
-    });
-    const url = `${env().APP_URL}/w/${wedding.slug}/dj/${token}`;
-    return {
-      ok: `Skopiuj link teraz. Później nie da się go odczytać: ${url}`,
-    };
-  });
-}
-
-export async function revokeDjLinkAction(_: ActionState, form: FormData): Promise<ActionState> {
-  return withAccess(form.get('weddingId'), 'wedding.edit', async ({ wedding, user }) => {
-    const linkId = z.uuid().safeParse(form.get('linkId'));
-    if (!linkId.success) return { error: 'Nieprawidłowy link.' };
-    const scope = weddingScope(db(), wedding.id);
-    const revoked = await scope.djLinks.revoke(linkId.data);
-    if (!revoked) return { error: 'Ten link jest już odwołany.' };
-    await scope.guestSessions.revokeForLink(linkId.data);
-    await scope.audit({
-      actorType: 'user',
-      actorId: user.id,
-      action: 'dj_link.revoked',
-      targetType: 'wedding_dj_link',
-      targetId: linkId.data,
-    });
-    return { ok: 'Link DJ-a został odwołany.' };
   });
 }
